@@ -4675,6 +4675,102 @@ function generaStoricoHtml(vehicle, eventi) {
   </body></html>`;
 }
 
+const DOC_BUCKET = 'documenti-mezzi';
+const DOC_TIPI = { assicurazione: 'Assicurazione', revisione: 'Revisione', tagliando: 'Tagliando' };
+// Nome file chiaro: TARGA_Tipo_AAAA-MM-GG_n.estensione
+function nomeFileDocumento(targa, tipo, data, nomeOriginale) {
+  const ext = (nomeOriginale.split('.').pop() || 'pdf').toLowerCase().replace(/[^a-z0-9]/g, '') || 'pdf';
+  const t = String(targa || 'senza-targa').replace(/[^A-Za-z0-9]/g, '');
+  const d = data || 'senza-data';
+  return `${t}_${DOC_TIPI[tipo] || tipo}_${d}_${Date.now()}.${ext}`;
+}
+function SezioneDocumentiMezzo({ vehicle }) {
+  const [docs, setDocs] = useState([]);
+  const [tipo, setTipo] = useState('revisione');
+  const [dataRif, setDataRif] = useState(todayISO());
+  const [occupato, setOccupato] = useState(false);
+  const [msg, setMsg] = useState('');
+  const carica = async () => {
+    const { data } = await supabase.from('documenti_mezzi').select('*').eq('targa', vehicle.targa).order('data_riferimento', { ascending: false });
+    setDocs(data || []);
+  };
+  useEffect(() => { if (vehicle && vehicle.targa) carica(); }, [vehicle && vehicle.targa]);
+  const caricaFile = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/^(application\/pdf|image\/)/.test(file.type)) { setMsg('Carica un PDF o una foto.'); return; }
+    setOccupato(true); setMsg('');
+    const nome = nomeFileDocumento(vehicle.targa, tipo, dataRif, file.name);
+    const { error: e1 } = await supabase.storage.from(DOC_BUCKET).upload(nome, file, { contentType: file.type });
+    if (e1) { setOccupato(false); setMsg('Errore: ' + e1.message); return; }
+    const { error: e2 } = await supabase.from('documenti_mezzi').insert({ targa: vehicle.targa, tipo, data_riferimento: dataRif || null, nome_file: nome, percorso: nome });
+    setOccupato(false);
+    if (e2) { setMsg('Errore: ' + e2.message); return; }
+    setMsg('Documento caricato.'); carica();
+  };
+  const apri = async (d) => {
+    const { data, error } = await supabase.storage.from(DOC_BUCKET).createSignedUrl(d.percorso, 3600);
+    if (error || !data) { setMsg('Impossibile aprire il documento.'); return; }
+    window.open(data.signedUrl, '_blank');
+  };
+  const elimina = async (d) => {
+    if (!window.confirm('Eliminare questo documento?')) return;
+    await supabase.storage.from(DOC_BUCKET).remove([d.percorso]);
+    await supabase.from('documenti_mezzi').delete().eq('id', d.id);
+    carica();
+  };
+  const scaricaTutti = async () => {
+    if (docs.length === 0) return;
+    setOccupato(true); setMsg('Preparo lo zip…');
+    const files = [];
+    for (const d of docs) {
+      const { data } = await supabase.storage.from(DOC_BUCKET).download(d.percorso);
+      if (data) files.push({ name: d.nome_file, data: new Uint8Array(await data.arrayBuffer()) });
+    }
+    const zip = creaZip(files);
+    const blob = new Blob([zip], { type: 'application/zip' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `documenti_${String(vehicle.targa || 'mezzo').replace(/[^A-Za-z0-9]/g, '')}.zip`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setOccupato(false); setMsg(`Scaricati ${files.length} documenti.`);
+  };
+  return (
+    <div style={{ marginBottom: 14 }}>
+      <SectionLabel theme={MEZZI_COLORS}>Documenti del mezzo</SectionLabel>
+      <Card theme={MEZZI_COLORS}>
+        {msg && <div style={{ fontSize:12.5, marginBottom:8 }}>{msg}</div>}
+        <div style={{ display:'flex', gap:8, flexWrap:'wrap', marginBottom:10 }}>
+          <select value={tipo} onChange={e => setTipo(e.target.value)} style={{ flex:1, minWidth:120, padding:'8px 10px', borderRadius:8, border:`1.5px solid ${MEZZI_COLORS.line}`, fontSize:14 }}>
+            {Object.entries(DOC_TIPI).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+          <input type="date" value={dataRif} onChange={e => setDataRif(e.target.value)} style={{ flex:1, minWidth:120, padding:'8px 10px', borderRadius:8, border:`1.5px solid ${MEZZI_COLORS.line}`, fontSize:14 }} />
+        </div>
+        <div style={{ display:'flex', gap:8, marginBottom:10 }}>
+          <label style={{ flex:1, textAlign:'center', padding:9, borderRadius:10, background:'#1F6B45', color:'#fff', fontWeight:700, fontSize:12.5, cursor: occupato ? 'wait' : 'pointer' }}>
+            + Carica PDF o foto
+            <input type="file" accept="application/pdf,image/*" onChange={caricaFile} disabled={occupato} style={{ display:'none' }} />
+          </label>
+          <button type="button" onClick={scaricaTutti} disabled={occupato || docs.length === 0} style={{ flex:1, padding:9, borderRadius:10, border:'none', background:'#F3E9D9', color:'#8A5A00', fontWeight:700, fontSize:12.5, opacity: docs.length === 0 ? 0.5 : 1 }}>Scarica tutti (zip)</button>
+        </div>
+        {docs.length === 0 && <div style={{ fontSize:13, color: MEZZI_COLORS.muted }}>Nessun documento caricato.</div>}
+        {docs.map(d => (
+          <div key={d.id} style={{ borderTop:`1px solid ${MEZZI_COLORS.line}`, padding:'8px 0', fontSize:13 }}>
+            <div style={{ fontWeight:700 }}>{DOC_TIPI[d.tipo] || d.tipo}{d.data_riferimento ? ` · ${fmtDate(d.data_riferimento)}` : ''}</div>
+            <div style={{ fontSize:12, color: MEZZI_COLORS.muted, wordBreak:'break-all' }}>{d.nome_file}</div>
+            <div style={{ display:'flex', gap:8, marginTop:6 }}>
+              <button type="button" onClick={() => apri(d)} style={{ padding:'6px 12px', borderRadius:8, border:'none', background:'#E8EEF5', color:'#1E4D73', fontWeight:700, fontSize:12 }}>Apri</button>
+              <button type="button" onClick={() => elimina(d)} style={{ padding:'6px 12px', borderRadius:8, border:'1.5px solid #B71C1C', background:'#fff', color:'#B71C1C', fontWeight:700, fontSize:12 }}>Elimina</button>
+            </div>
+          </div>
+        ))}
+      </Card>
+    </div>
+  );
+}
+
 function VeicoloDetail({ vehicle, maints, onModificaIntervento, params, onBack, onEdit, onDelete, onSaveGomme, ricorrenti, apriCambio, vociTrim, onSalvaTagliando }) {
   const [modifica, setModifica] = useState(null);
   const [bozza, setBozza] = useState({});
@@ -4887,6 +4983,7 @@ function VeicoloDetail({ vehicle, maints, onModificaIntervento, params, onBack, 
         <div style={{ marginBottom: 14 }}>
         <TagliandinoScheda vehicle={vehicle} proc={procTagliandoMezzi(ricorrenti)} tagliandi={tagliandiDi(vehicle, ricorrenti)} onSalva={onSalvaTagliando} onSalvaCampoVeicolo={(patch) => onSaveGomme && onSaveGomme(vehicle, patch)} />
       </div>
+      <SezioneDocumentiMezzo vehicle={vehicle} />
       <SectionLabel theme={MEZZI_COLORS}>Interventi del mezzo · {fmtEuro(totale)}</SectionLabel>
         <div style={{ display:'flex', background:'#F2EEF8', borderRadius:999, padding:3, marginBottom:10 }}>
           {[['realizzare', 'Da realizzare'], ['sospeso', 'In sospeso'], ['realizzati', 'Realizzati']].map(([k, l]) => (
