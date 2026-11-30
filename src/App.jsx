@@ -4896,6 +4896,7 @@ function VeicoloDetail({ vehicle, maints, onModificaIntervento, params, onBack, 
             <InfoRow theme={MEZZI_COLORS} icon={Car} label="Anno" value={vehicle.anno || '—'} />
             <InfoRow theme={MEZZI_COLORS} icon={Car} label="Misura pneumatici" value={vehicle.gomme?.misura || '—'} />
             <InfoRow theme={MEZZI_COLORS} icon={Car} label="Olio motore" value={vehicle.olio_motore || '—'} />
+<InfoRow theme={MEZZI_COLORS} icon={Car} label="Ultimo cambio batteria" value={vehicle.data_cambio_batteria ? fmtDate(vehicle.data_cambio_batteria) : '—'} />
 <InfoRow theme={MEZZI_COLORS} icon={Car} label="Dotazione di scorta" value={vehicle.dotazione_scorta || '—'} />
 <InfoRow theme={MEZZI_COLORS} icon={Droplet} label="Paraflu" value={vehicle.paraflu ? <span style={{ background: vehicle.paraflu === 'Blu' ? '#1565C0' : '#E53935', color: '#FFFFFF', borderRadius: 6, padding: '1px 8px', fontWeight: 700 }}>{vehicle.paraflu}</span> : '—'} />
           </div>
@@ -5160,6 +5161,7 @@ function VehicleForm({ initial, onSave, onCancel }) {
         <SectionLabel theme={MEZZI_COLORS}>Pneumatici</SectionLabel>
         <Field label="Misura pneumatici (dal libretto)"><input style={inputStyle} value={misura} onChange={e => setMisura(e.target.value)} placeholder="Es. 185/60 R15 84T" /></Field>
         <Field label="Olio motore (tipo)"><input style={inputStyle} value={f.olio_motore || ''} onChange={set('olio_motore')} placeholder="Es. 5W-30 C3" /></Field>
+<Field label="Data ultimo cambio batteria"><input type="date" style={inputStyle} value={f.data_cambio_batteria || ''} onChange={set('data_cambio_batteria')} /></Field>
 <Field label="Dotazione di scorta"><select style={inputStyle} value={f.dotazione_scorta || ''} onChange={set('dotazione_scorta')}><option value="">—</option><option value="Solo kit">Solo kit</option><option value="Gomma di scorta">Gomma di scorta</option><option value="Gomma di scorta e kit">Gomma di scorta e kit</option></select></Field>
 <Field label="Tipo paraflu"><select style={inputStyle} value={f.paraflu || ''} onChange={set('paraflu')}><option value="">—</option><option value="Rosso">Rosso</option><option value="Blu">Blu</option></select></Field>
         <ScadenzePersonalizzateCard vehicle={{ gomme: { scadenzeExtra: scad } }} puoModificare={true} onSave={setScad} />
