@@ -1137,18 +1137,28 @@ function RifiutiModule({ onHome }) {
   const colliDi = (s) => (modifiche[s.id] && modifiche[s.id].colli !== undefined ? modifiche[s.id].colli : (Array.isArray(s.colli) ? s.colli : []));
   const cambia = (id, k, v) => setModifiche({ ...modifiche, [id]: { ...(modifiche[id] || {}), [k]: v } });
   const salvaScheda = async (s) => {
-    const { error } = await supabase.from('rifiuti_schede').update({
+    const base = {
       data_apertura: rDataNonFutura(valore(s, 'data_apertura') || s.data_apertura),
       data_carico: valore(s, 'data_carico') || null,
       data_smaltimento_prevista: valore(s, 'data_smaltimento_prevista') || null,
+      note: valore(s, 'note') || null,
+    };
+    const completi = {
+      ...base,
       data_smaltito: valore(s, 'data_smaltito') || null,
       tipologia: valore(s, 'tipologia') || null,
       colli: colliDi(s).map(rColloDi).filter(c => c.etichetta.trim() !== '').map(c => ({ etichetta: c.etichetta.trim(), peso: c.peso === '' ? null : Number(c.peso) })),
-      note: valore(s, 'note') || null,
-    }).eq('id', s.id);
-    if (error) { setMsg('Errore: ' + error.message); return; }
+    };
+    let { error } = await supabase.from('rifiuti_schede').update(completi).eq('id', s.id);
+    let avviso = '';
+    if (error && /does not exist|colonna|column/i.test(error.message)) {
+      // Una colonna manca nel database: salvo almeno le date, cosi' la scheda passa alle caricate.
+      ({ error } = await supabase.from('rifiuti_schede').update(base).eq('id', s.id));
+      avviso = ' Colli, tipologia e data di smaltimento non sono stati salvati: esegui gli script rifiuti_aggiornamento.sql e rifiuti_smaltimento.sql su Supabase.';
+    }
+    if (error) { window.alert('Salvataggio non riuscito: ' + error.message); return; }
     const nuove = { ...modifiche }; delete nuove[s.id]; setModifiche(nuove);
-    setMsg('Scheda salvata.'); carica();
+    setMsg('Scheda salvata.' + avviso); carica();
   };
   const salvaSmaltito = async (s) => {
     const data = valore(s, 'data_smaltito') || todayISO();
