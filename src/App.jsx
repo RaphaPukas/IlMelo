@@ -1174,7 +1174,7 @@ function RifiutiModule({ onHome }) {
     setMsg('Scheda aperta.'); carica();
   };
   const eliminaScheda = async (s) => {
-    if (!window.confirm('Eliminare questa scheda?')) return;
+    if (!window.confirm("Eliminare questa scheda? L'operazione non può essere annullata.")) return;
     await supabase.from('rifiuti_schede').delete().eq('id', s.id);
     carica();
   };
@@ -1212,6 +1212,7 @@ function RifiutiModule({ onHome }) {
   const daCaricare = schede.filter(s => !s.data_carico);
   const caricate = schede.filter(s => s.data_carico && !s.data_smaltito).slice().reverse();
   const smaltite = schede.filter(s => s.data_smaltito).slice().reverse();
+  const colonneMancanti = schede.length > 0 && schede.some(x => !('colli' in x)) ? 'colli e tipologia (script rifiuti_aggiornamento.sql)' : (schede.length > 0 && schede.some(x => !('data_smaltito' in x)) ? 'data di smaltimento (script rifiuti_smaltimento.sql)' : '');
   const inScadenza = daCaricare.filter(s => RIFIUTI_GIORNI_LIMITE - rGiornoDiScheda(s.data_apertura) <= 1);
   const aggiornaAperture = async (nuovaData) => {
     const calcolate = daCaricare.map(s => nuovaData(s));
@@ -1283,7 +1284,7 @@ function RifiutiModule({ onHome }) {
             )}
             <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
               <button type="button" onClick={() => salvaScheda(s)} style={pBtnPrimario}>Salva scheda</button>
-              {modo === 'aperta' && <button type="button" onClick={() => eliminaScheda(s)} style={pBtnPericolo}>Elimina</button>}
+              {modo !== 'smaltita' && <button type="button" onClick={() => eliminaScheda(s)} style={pBtnPericolo}>Elimina</button>}
             </div>
           </div>
         )}
@@ -1327,6 +1328,11 @@ function RifiutiModule({ onHome }) {
         {msg && <div style={{ marginBottom: 12, fontSize: 13 }}>{msg}</div>}
         {tab === 'schede' && (
           <div>
+            {colonneMancanti && (
+              <div style={{ background: '#E53935', color: '#FFFFFF', borderRadius: 12, padding: '10px 12px', fontWeight: 700, fontSize: 13, marginBottom: 12 }}>
+                Colli non salvabili: nel database manca {colonneMancanti}. Eseguilo su Supabase e ricarica.
+              </div>
+            )}
             {inScadenza.length > 0 && (
               <div style={{ background: '#F57C00', color: '#1F2A2E', borderRadius: 12, padding: '10px 12px', fontWeight: 700, fontSize: 13, marginBottom: 12 }}>
                 Attenzione: {inScadenza.length} {inScadenza.length === 1 ? 'collo richiede' : 'colli richiedono'} il carico entro domani.
